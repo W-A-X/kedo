@@ -1,0 +1,61 @@
+# kedo - Go 项目 Git 忽略规则
+
+# 构建产物
+kedo
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+*.prof
+*.pprof
+
+# Go 构建缓存 / 模块缓存（本地）
+/go.sum.bak
+vendor/
+
+# 测试与覆盖率
+coverage.out
+coverage.html
+*.coverprofile
+
+# IDE / 编辑器
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# 临时文件与日志
+*.log
+*.tmp
+tmp/
+/tmp/
+
+# 本地配置与密钥（切勿提交）
+.env
+.env.*
+*.key
+*.pem
+*.crt
+
+# 发布产物
+dist/
+build/
+release/
+*.tar.gz
+*.zip
+*.tgz
+*.deb
+*.rpm
+*.apk
+*.dmg
+
+# 调试与性能分析
+*.trace
+core
+core.*
