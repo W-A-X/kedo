@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="kedo-grad" x1="128" y1="33" x2="128" y2="216" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#67E8F9"/>
+      <stop offset="0.5" stop-color="#22D3EE"/>
+      <stop offset="1" stop-color="#0284C7"/>
+    </linearGradient>
+  </defs>
+  <!-- 三条并行数据流（多线程）汇聚 -->
+  <g stroke="url(#kedo-grad)" stroke-width="22" stroke-linecap="round" fill="none">
+    <path d="M 58 52 L 96 124"/>
+    <path d="M 128 52 L 128 160"/>
+    <path d="M 198 52 L 160 124"/>
+  </g>
+  <!-- 汇聚后的下载箭头 -->
+  <path d="M 92 156 L 164 156 L 128 216 Z" fill="url(#kedo-grad)"/>
+</svg>
