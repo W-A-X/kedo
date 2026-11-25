@@ -4,14 +4,15 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"atomgit.com/opcode/kedo/internal/cli"
 	"atomgit.com/opcode/kedo/internal/color"
 	"atomgit.com/opcode/kedo/internal/download"
-	"atomgit.com/opcode/kedo/internal/fileinfo"
 )
 
-const version = "1.0.0"
+const version = "1.1.0"
 
 func main() {
 	parsed, err := cli.Parse(os.Args[1:])
@@ -40,20 +41,24 @@ func main() {
 		parsed.Opts.RemoteName = true
 	}
 
+	// Ctrl+C (SIGINT/SIGTERM) cancels the download; partial bytes stay
+	// on disk and can be resumed with -C -.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	exitCode := 0
 	for _, u := range parsed.URLs {
 		opts := parsed.Opts
 		opts.URL = u
-		res, err := download.Run(context.Background(), opts)
+		_, err := download.Run(ctx, opts)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "%s %s\n", color.Err("error:"), err.Error())
-			if parsed.Opts.ShowError || true {
+			if ctx.Err() != nil {
+				fmt.Fprintln(os.Stderr, color.Err("kedo: ")+context.Cause(ctx).Error())
+				os.Exit(130)
 			}
+			fmt.Fprintf(os.Stderr, "%s %s\n", color.Err("error:"), err.Error())
 			exitCode = 1
 			continue
-		}
-		if res != nil && res.Filename != "" && !parsed.Opts.Silent {
-			_ = fileinfo.IconFor
 		}
 	}
 	os.Exit(exitCode)
@@ -92,12 +97,20 @@ Options (curl-compatible subset):
   --retry <num>              Retry count
   --retry-delay <secs>       Retry delay
   --connect-timeout <secs>   Connect timeout
-  --threads <n>              Number of download threads (1-10, default 6)
+  --jobs <n>                 Number of download jobs/threads (1-10, default 6)
   --no-color                 Disable colored output
   -h, --help                 Show this help
   -V, --version              Show version
 
 Multi-threaded download is used automatically when the server supports
 range requests. Default threads: 6, maximum: 10.
+
+Environment:
+  KEDO_JOBS / KEDO_THREADS   Default download jobs when --jobs is not given
+  NO_COLOR / FORCE_COLOR     Disable / force colored output
+
+FTP: ftp:// URLs download in passive mode (EPSV with PASV fallback).
+Login is anonymous by default; use -u user:password or URL userinfo.
+Multi-threaded FTP uses REST resumption when the server supports it.
 `)
 }

@@ -11,13 +11,13 @@ import (
 
 // We'll define options locally to avoid import cycle.
 type Options struct {
-	Insecure      bool
-	Proxy         string
-	UserAgent     string
-	ConnectTimeout int
-	MaxTime       int
+	Insecure        bool
+	Proxy           string
+	UserAgent       string
+	ConnectTimeout  int
+	MaxTime         int
 	FollowRedirects bool
-	MaxRedirects  int
+	MaxRedirects    int
 }
 
 func NewClient(o Options) *http.Client {
@@ -80,4 +80,3 @@ func ApplyHeaders(req *http.Request, userAgent, referer, cookie string, headers 
 		req.Header.Set(k, v)
 	}
 }
-

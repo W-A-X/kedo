@@ -13,28 +13,29 @@ import (
 
 // Bar is a progress bar.
 type Bar struct {
-	mu       sync.Mutex
-	total    int64
-	current  int64
-	width    int
-	start    time.Time
-	lastDraw time.Time
-	out      io.Writer
-	prefix   string
-	done     bool
-	speed    float64 // bytes/sec EMA
-	lastBytes int64
-	lastTime  time.Time
+	mu         sync.Mutex
+	total      int64
+	current    int64
+	width      int
+	start      time.Time
+	lastDraw   time.Time
+	out        io.Writer
+	prefix     string
+	done       bool
+	speed      float64 // bytes/sec EMA
+	speedBytes int64   // bytes accounted at last speed sample
+	speedTime  time.Time
 }
 
 func New(total int64, prefix string) *Bar {
+	now := time.Now()
 	return &Bar{
-		total:    total,
-		width:    30,
-		start:    time.Now(),
-		lastTime: time.Now(),
-		out:      os.Stderr,
-		prefix:   prefix,
+		total:     total,
+		width:     30,
+		start:     now,
+		speedTime: now,
+		out:       os.Stderr,
+		prefix:    prefix,
 	}
 }
 
@@ -48,19 +49,32 @@ func (b *Bar) Add(n int64) {
 	b.mu.Lock()
 	b.current += n
 	now := time.Now()
-	dt := now.Sub(b.lastTime).Seconds()
-	if dt > 0 {
-		inst := float64(n) / dt
-		if b.speed == 0 {
-			b.speed = inst
-		} else {
-			b.speed = b.speed*0.7 + inst*0.3
+	// Sample speed at most roughly every 200ms using cumulative bytes so
+	// concurrent goroutines and tiny per-call deltas cannot skew the EMA.
+	if dt := now.Sub(b.speedTime).Seconds(); dt >= 0.2 {
+		if delta := b.current - b.speedBytes; delta > 0 && dt > 0 {
+			inst := float64(delta) / dt
+			if b.speed == 0 {
+				b.speed = inst
+			} else {
+				b.speed = b.speed*0.7 + inst*0.3
+			}
 		}
+		b.speedBytes = b.current
+		b.speedTime = now
 	}
-	b.lastBytes += n
-	b.lastTime = now
 	b.mu.Unlock()
 	b.draw(false)
+}
+
+// ResetSpeed re-baselines the speed sampler without changing current progress.
+// Useful after seeding the bar with already-downloaded bytes (resume) so the
+// resumed amount is not mistaken for fresh throughput.
+func (b *Bar) ResetSpeed() {
+	b.mu.Lock()
+	b.speedBytes = b.current
+	b.speedTime = time.Now()
+	b.mu.Unlock()
 }
 
 func (b *Bar) draw(final bool) {
@@ -91,12 +105,11 @@ func (b *Bar) draw(final bool) {
 	}
 	bar := stringsRepeat("█", filled) + stringsRepeat("░", b.width-filled)
 
-	// speed
 	speed := b.speed
 	eta := ""
 	if speed > 0 && total > 0 && cur < total {
 		remaining := float64(total-cur) / speed
-		eta = fmt.Sprintf(" ETA %s", formatDur(time.Duration(remaining)*time.Second))
+		eta = fmt.Sprintf(" ETA %s", formatDur(time.Duration(remaining*float64(time.Second))))
 	}
 
 	line := fmt.Sprintf("\r%s %s %6.2f%%  %s / %s  %s/s%s   ",
@@ -105,7 +118,7 @@ func (b *Bar) draw(final bool) {
 		pct,
 		humanBytes(cur),
 		humanBytes(total),
-		humanBytes(int64(speed)),
+		humanSpeed(speed),
 		eta,
 	)
 	fmt.Fprint(b.out, line)
@@ -147,6 +160,22 @@ func humanBytes(n int64) string {
 	}
 	if i == 0 {
 		return fmt.Sprintf("%d %s", n, units[i])
+	}
+	return fmt.Sprintf("%.2f %s", f, units[i])
+}
+
+func humanSpeed(f float64) string {
+	if f < 0 {
+		return "?"
+	}
+	units := []string{"B", "KB", "MB", "GB", "TB"}
+	i := 0
+	for f >= 1024 && i < len(units)-1 {
+		f /= 1024
+		i++
+	}
+	if i == 0 {
+		return fmt.Sprintf("%.0f %s", f, units[i])
 	}
 	return fmt.Sprintf("%.2f %s", f, units[i])
 }

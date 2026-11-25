@@ -23,39 +23,39 @@ import (
 
 // Options configures a download.
 type Options struct {
-	URL             string
-	Output          string
-	RemoteName      bool
+	URL              string
+	Output           string
+	RemoteName       bool
 	RemoteHeaderName bool
-	Threads         int
-	Method          string
-	Headers         map[string]string
-	Data            string
-	User            string
-	Insecure        bool
-	FollowRedirects bool
-	MaxRedirects    int
-	Proxy           string
-	UserAgent       string
-	Referer         string
-	Cookie          string
-	CookieJar       string
-	Range           string
-	ContinueAt      string
-	Silent          bool
-	ShowError       bool
-	Verbose         bool
-	Head            bool
-	Include         bool
-	DumpHeader      string
-	Fail            bool
-	Compressed      bool
-	Retry           int
-	RetryDelay      int
-	ConnectTimeout  int
-	MaxTime         int
-	NoBuffer        bool
-	UploadFile      string
+	Threads          int
+	Method           string
+	Headers          map[string]string
+	Data             string
+	User             string
+	Insecure         bool
+	FollowRedirects  bool
+	MaxRedirects     int
+	Proxy            string
+	UserAgent        string
+	Referer          string
+	Cookie           string
+	CookieJar        string
+	Range            string
+	ContinueAt       string
+	Silent           bool
+	ShowError        bool
+	Verbose          bool
+	Head             bool
+	Include          bool
+	DumpHeader       string
+	Fail             bool
+	Compressed       bool
+	Retry            int
+	RetryDelay       int
+	ConnectTimeout   int
+	MaxTime          int
+	NoBuffer         bool
+	UploadFile       string
 	// internal
 	Stdout bool
 }
@@ -97,6 +97,19 @@ type Result struct {
 // Run executes the download.
 func Run(ctx context.Context, o Options) (*Result, error) {
 	o.normalize()
+
+	// -m/--max-time bounds the whole transfer via a context deadline,
+	// shared by the HTTP and FTP engines.
+	if o.MaxTime > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(o.MaxTime)*time.Second)
+		defer cancel()
+	}
+
+	// ftp:// URLs are handled by the FTP engine.
+	if strings.HasPrefix(strings.ToLower(o.URL), "ftp://") {
+		return runFTP(ctx, o)
+	}
 
 	client := httpclient.NewClient(httpclient.Options{
 		Insecure:        o.Insecure,
@@ -322,6 +335,7 @@ func downloadSingle(ctx context.Context, client *http.Client, o Options, filenam
 	bar := progress.New(total, fi.Icon+" "+filepath.Base(filename))
 	if resumeOffset > 0 {
 		bar.Add(resumeOffset)
+		bar.ResetSpeed()
 	}
 
 	buf := make([]byte, 32*1024)
@@ -350,6 +364,39 @@ func downloadSingle(ctx context.Context, client *http.Client, o Options, filenam
 	return &Result{Filename: filename, Size: written, Icon: fi.Icon, TypeName: fi.TypeName}, nil
 }
 
+// chunk is an inclusive byte range [start, end].
+type chunk struct{ start, end int64 }
+
+// computeChunks splits the byte range [0, total) into at most n inclusive
+// chunks. The chunk count is capped at total so every chunk covers at least
+// one byte and no empty Range request is produced when total < n. The
+// remainder is spread one byte at a time across the earlier chunks, so chunk
+// sizes differ by at most one and the ranges stay contiguous.
+func computeChunks(total int64, n int) []chunk {
+	if total <= 0 {
+		return nil
+	}
+	if n < 1 {
+		n = 1
+	}
+	if int64(n) > total {
+		n = int(total)
+	}
+	base := total / int64(n)
+	rem := total % int64(n)
+	chunks := make([]chunk, 0, n)
+	start := int64(0)
+	for i := 0; i < n; i++ {
+		size := base
+		if int64(i) < rem {
+			size++
+		}
+		chunks = append(chunks, chunk{start: start, end: start + size - 1})
+		start += size
+	}
+	return chunks
+}
+
 func downloadMulti(ctx context.Context, client *http.Client, o Options, filename string, fi fileinfo.Info, total int64, contentType string) (*Result, error) {
 	// pre-create/truncate file
 	f, err := os.OpenFile(filename, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
@@ -368,21 +415,11 @@ func downloadMulti(ctx context.Context, client *http.Client, o Options, filename
 		threads = 1
 	}
 
-	// compute chunks
-	type chunk struct{ start, end int64 } // inclusive
-	chunks := make([]chunk, 0, threads)
-	chunkSize := total / int64(threads)
-	for i := 0; i < threads; i++ {
-		start := int64(i) * chunkSize
-		end := start + chunkSize - 1
-		if i == threads-1 {
-			end = total - 1
-		}
-		chunks = append(chunks, chunk{start, end})
-	}
+	// compute chunks (capped so every chunk covers at least 1 byte)
+	chunks := computeChunks(total, threads)
 
 	var wg sync.WaitGroup
-	errs := make(chan error, threads)
+	errs := make(chan error, len(chunks))
 	for _, c := range chunks {
 		wg.Add(1)
 		go func(c chunk) {
@@ -418,19 +455,25 @@ func downloadChunk(ctx context.Context, client *http.Client, o Options, filename
 		if a > 0 {
 			time.Sleep(time.Duration(o.RetryDelay) * time.Second)
 		}
-		err := downloadChunkOnce(ctx, client, o, filename, start, end, bar)
+		got, err := downloadChunkOnce(ctx, client, o, filename, start, end, bar)
 		if err == nil {
 			return nil
+		}
+		// Roll back the partial progress of the failed attempt so the
+		// retry, which restarts the chunk from its beginning, does not
+		// double-count those bytes.
+		if got > 0 {
+			bar.Add(-got)
 		}
 		lastErr = err
 	}
 	return lastErr
 }
 
-func downloadChunkOnce(ctx context.Context, client *http.Client, o Options, filename string, start, end int64, bar *progress.Bar) error {
+func downloadChunkOnce(ctx context.Context, client *http.Client, o Options, filename string, start, end int64, bar *progress.Bar) (int64, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", o.URL, nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	httpclient.ApplyHeaders(req, o.UserAgent, o.Referer, o.Cookie, o.Headers)
 	if o.User != "" {
@@ -440,40 +483,42 @@ func downloadChunkOnce(ctx context.Context, client *http.Client, o Options, file
 	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end))
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 206 && resp.StatusCode != 200 {
-		return fmt.Errorf("HTTP %s", resp.Status)
+		return 0, fmt.Errorf("HTTP %s", resp.Status)
 	}
 
 	f, err := os.OpenFile(filename, os.O_WRONLY, 0644)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer f.Close()
 
 	buf := make([]byte, 32*1024)
 	pos := start
+	var got int64
 	for {
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
 			// write at pos
 			wn, werr := f.WriteAt(buf[:n], pos)
 			if werr != nil {
-				return werr
+				return got, werr
 			}
 			pos += int64(wn)
+			got += int64(wn)
 			bar.Add(int64(wn))
 		}
 		if rerr != nil {
 			if rerr == io.EOF {
 				break
 			}
-			return rerr
+			return got, rerr
 		}
 	}
-	return nil
+	return got, nil
 }
 
 // helpers
@@ -504,7 +549,7 @@ func filenameFromResponse(resp *http.Response, u string) string {
 			part = strings.TrimSpace(part)
 			if strings.HasPrefix(strings.ToLower(part), "filename=") {
 				v := strings.TrimPrefix(part, "filename=")
-				// handle filename*= 
+				// handle filename*=
 				v = strings.Trim(v, "\"")
 				if v != "" {
 					return filepath.Base(v)

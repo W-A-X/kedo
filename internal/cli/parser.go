@@ -40,14 +40,14 @@ var longArg = map[string]bool{
 	"cacert": true, "cert": true, "key": true, "capath": true, "ciphers": true,
 	"interface": true, "local-port": true, "max-redirs": true, "retry": true,
 	"retry-delay": true, "retry-max-time": true, "user-agent": true, "url": true,
-	"output-dir": true, "parallel-max": true, "threads": true, "concurrency": true,
+	"output-dir": true, "parallel-max": true, "jobs": true, "concurrency": true,
 	"proto": true, "proto-redir": true, "dns-servers": true, "doh-url": true,
 	"aws-sigv4": true, "alt-svc": true, "hsts": true, "etag-save": true,
 	"etag-compare": true, "json": true, "form": true, "form-string": true,
 }
 
 func Parse(args []string) (*Parsed, error) {
-	p := &Parsed{Opts: download.Options{Threads: 6, FollowRedirects: false}}
+	p := &Parsed{Opts: download.Options{Threads: 0, FollowRedirects: false}}
 	p.Opts.Headers = map[string]string{}
 	headers := []string{}
 
@@ -138,16 +138,23 @@ func Parse(args []string) (*Parsed, error) {
 		}
 	}
 
-	// threads env
+	// threads env: KEDO_JOBS wins over KEDO_THREADS; both override the
+	// default but not an explicit --jobs flag.
+	explicitThreads := p.Opts.Threads > 0
 	if p.Opts.Threads <= 0 {
 		p.Opts.Threads = 6
 	}
-	if v := os.Getenv("KEDO_THREADS"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			if n > 10 {
-				n = 10
+	if !explicitThreads {
+		for _, key := range []string{"KEDO_JOBS", "KEDO_THREADS"} {
+			if v := os.Getenv(key); v != "" {
+				if n, err := strconv.Atoi(v); err == nil && n > 0 {
+					if n > 10 {
+						n = 10
+					}
+					p.Opts.Threads = n
+				}
+				break
 			}
-			p.Opts.Threads = n
 		}
 	}
 
@@ -191,7 +198,7 @@ func applyLong(p *Parsed, name, val string, headers *[]string) error {
 	case "range":
 		p.Opts.Range = val
 	case "continue-at":
-		p.Opts.ContinueAt = val
+		applyContinueAt(p, val)
 	case "max-time":
 		if n, err := strconv.Atoi(val); err == nil {
 			p.Opts.MaxTime = n
@@ -214,7 +221,7 @@ func applyLong(p *Parsed, name, val string, headers *[]string) error {
 		}
 	case "dump-header":
 		p.Opts.DumpHeader = val
-	case "threads", "concurrency", "parallel-max":
+	case "jobs", "concurrency", "parallel-max":
 		if n, err := strconv.Atoi(val); err == nil {
 			if n < 1 {
 				n = 1
@@ -353,7 +360,7 @@ func applyShort(p *Parsed, c byte, val string, headers *[]string) error {
 	case 'r':
 		p.Opts.Range = val
 	case 'C':
-		p.Opts.ContinueAt = val
+		applyContinueAt(p, val)
 	case 'm':
 		if n, err := strconv.Atoi(val); err == nil {
 			p.Opts.MaxTime = n
@@ -426,6 +433,24 @@ func applyShortBool(p *Parsed, c byte) error {
 	case '#':
 	}
 	return nil
+}
+
+// applyContinueAt handles -C/--continue-at values. A value of "-" means
+// auto-resume and a number is a byte offset. A URL (e.g. from a cluster
+// like -fLC <url>, where the flag grabbed the next argument) is treated as
+// auto-resume and kept as a URL instead of a bogus offset.
+func applyContinueAt(p *Parsed, val string) {
+	if val != "-" && !isNumber(val) && strings.Contains(val, "://") {
+		p.Opts.ContinueAt = "-"
+		p.URLs = append(p.URLs, val)
+		return
+	}
+	p.Opts.ContinueAt = val
+}
+
+func isNumber(s string) bool {
+	_, err := strconv.ParseInt(s, 10, 64)
+	return err == nil
 }
 
 func readConfig(file string, p *Parsed, headers *[]string) {

@@ -9,11 +9,11 @@ import (
 
 // ANSI color codes.
 const (
-	Reset   = "\033[0m"
-	Bold    = "\033[1m"
-	Dim     = "\033[2m"
-	Italic  = "\033[3m"
-	Under   = "\033[4m"
+	Reset  = "\033[0m"
+	Bold   = "\033[1m"
+	Dim    = "\033[2m"
+	Italic = "\033[3m"
+	Under  = "\033[4m"
 
 	Black   = "\033[30m"
 	Red     = "\033[31m"
@@ -65,15 +65,15 @@ func wrap(code, s string) string {
 	return code + s + Reset
 }
 
-func RedStr(s string) string    { return wrap(Red, s) }
-func GreenStr(s string) string  { return wrap(Green, s) }
-func YellowStr(s string) string { return wrap(Yellow, s) }
-func BlueStr(s string) string   { return wrap(Blue, s) }
-func CyanStr(s string) string   { return wrap(Cyan, s) }
+func RedStr(s string) string     { return wrap(Red, s) }
+func GreenStr(s string) string   { return wrap(Green, s) }
+func YellowStr(s string) string  { return wrap(Yellow, s) }
+func BlueStr(s string) string    { return wrap(Blue, s) }
+func CyanStr(s string) string    { return wrap(Cyan, s) }
 func MagentaStr(s string) string { return wrap(Magenta, s) }
-func WhiteStr(s string) string  { return wrap(White, s) }
-func DimStr(s string) string    { return wrap(Dim, s) }
-func BoldStr(s string) string   { return wrap(Bold, s) }
+func WhiteStr(s string) string   { return wrap(White, s) }
+func DimStr(s string) string     { return wrap(Dim, s) }
+func BoldStr(s string) string    { return wrap(Bold, s) }
 
 func Sprintf(format string, args ...interface{}) string {
 	return fmt.Sprintf(format, args...)
@@ -90,10 +90,10 @@ func Banner(s string) string {
 }
 
 // Err returns styled error prefix.
-func Err(s string) string { return wrap(Bold+Red, s) }
+func Err(s string) string  { return wrap(Bold+Red, s) }
 func Warn(s string) string { return wrap(Bold+Yellow, s) }
 func Info(s string) string { return wrap(Bold+Blue, s) }
-func Ok(s string) string  { return wrap(Bold+Green, s) }
+func Ok(s string) string   { return wrap(Bold+Green, s) }
 
 // Strip removes ANSI codes (best-effort).
 func Strip(s string) string {

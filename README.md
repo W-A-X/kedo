@@ -1,6 +1,6 @@
 # kedo
 
-> curl 兼容的多线程下载器 —— Go 编写，彩色输出、实时进度条、文件类型自动识别与图标显示。
+> curl 兼容的多线程下载器 —— Go 编写，支持 HTTP/HTTPS/FTP，彩色输出、实时进度条、文件类型自动识别与图标显示。
 
 ```
 kedo [options] <url> [url...]
@@ -9,7 +9,8 @@ kedo [options] <url> [url...]
 ## 核心卖点
 
 - **curl 兼容**：参数、选项、用法与 curl 对齐，可作为 curl 的直接替代品，现有脚本几乎零改动迁移。
-- **多线程加速**：默认 6 线程、最高 10 线程，基于 HTTP Range 分块并行下载，充分利用带宽。
+- **多线程加速**：默认 6 线程、最高 10 线程，基于 HTTP Range / FTP REST 分块并行下载，充分利用带宽。
+- **FTP 支持**：`ftp://` 直接下载，被动模式（EPSV 优先、PASV 回退），`SIZE` 获取大小、`REST` 断点续传；默认匿名登录，`-u user:pass` 或 URL userinfo 指定账号。
 - **彩色输出 + 进度条**：实时显示进度、速度、ETA，下载完成给出彩色状态提示。
 - **文件类型自动捕获**：根据扩展名与 `Content-Type` 自动识别文件类型，并显示对应图标（📦 🖼️ 🎬 🎵 📕 💻 …）。
 - **单二进制、零依赖**：Go 静态编译，无运行时依赖。
@@ -21,9 +22,10 @@ kedo [options] <url> [url...]
 - 断点续传：`-C -` 自动从已有文件大小继续；也支持 `-C <offset>`。
 - 多 URL 批量下载；无 `-o` 时写入 stdout（与 curl 一致）。
 - 自动识别远程文件名（`-O`）与 `Content-Disposition` 文件名（`-J`）。
-- 限线程数 1–10，支持环境变量 `KEDO_THREADS`。
+- 限线程数 1–10，支持环境变量 `KEDO_JOBS`（优先）或 `KEDO_THREADS`。
 - `NO_COLOR` / `--no-color` / `FORCE_COLOR` 环境变量控制彩色输出。
 - HEAD 模式（`-I`）、包含响应头（`-i`）、转储响应头到文件（`-D`）。
+- FTP 协议：被动模式（EPSV/PASV 回退）、`SIZE` 探测大小、`REST` 断点续传与多线程分块（服务器支持时自动启用）。
 
 ## 安装
 
@@ -49,7 +51,14 @@ kedo -O https://example.com/file.zip
 kedo -o out.zip https://example.com/file.zip
 
 # 10 线程加速
-kedo --threads 10 -O https://example.com/big.iso
+kedo --jobs 10 -O https://example.com/big.iso
+
+# 用环境变量设置默认线程数（--jobs 未指定时生效）
+export KEDO_JOBS=8
+kedo -O https://example.com/big.iso
+
+# 环境变量可被 --jobs 临时覆盖（本次按 3 线程下载）
+KEDO_JOBS=8 kedo --jobs 3 -O https://example.com/big.iso
 
 # 断点续传
 kedo -C - -o big.iso https://example.com/big.iso
@@ -69,6 +78,17 @@ kedo -I https://example.com
 
 # 静默模式
 kedo -s -O https://example.com/file.zip
+
+# FTP 下载（默认匿名登录）
+kedo -O ftp://ftp.example.com/pub/file.tar.gz
+
+# FTP 带认证（-u 或 URL userinfo）
+kedo -u user:pass ftp://ftp.example.com/file.iso
+kedo -O ftp://user:pass@ftp.example.com/file.iso
+
+# FTP 指定起始偏移（REST）与范围
+kedo -C 1048576 -o part.bin ftp://ftp.example.com/big.iso
+kedo -r 0-1048575 -o head.bin ftp://ftp.example.com/big.iso
 
 # 禁用彩色
 kedo --no-color -O https://example.com/file.zip
@@ -104,7 +124,7 @@ kedo --no-color -O https://example.com/file.zip
 | `--retry <num>` | 重试次数 |
 | `--retry-delay <secs>` | 重试间隔 |
 | `--connect-timeout <secs>` | 连接超时 |
-| `--threads <n>` | 下载线程数（1–10，默认 6） |
+| `--jobs <n>` | 下载线程数（1–10，默认 6） |
 | `--no-color` | 禁用彩色输出 |
 | `-h, --help` | 帮助 |
 | `-V, --version` | 版本 |
@@ -119,7 +139,7 @@ kedo --no-color -O https://example.com/file.zip
 | 彩色输出 | ✅ 内置 | ❌ 无（需配合） | ❌ 无 | ⚠️ 有限 |
 | 实时进度条 | ✅ 内置（速度/ETA） | ⚠️ `-#` 简单进度 | ⚠️ 基础 | ✅ |
 | 文件类型/图标 | ✅ 自动识别并显示图标 | ❌ | ❌ | ❌ |
-| 协议支持 | HTTP/HTTPS | HTTP/FTP/SCP/SFTP/… | HTTP/HTTPS/FTP | HTTP/FTP/BitTorrent/Metalink |
+| 协议支持 | HTTP/HTTPS/FTP（被动模式） | HTTP/FTP/SCP/SFTP/… | HTTP/HTTPS/FTP | HTTP/FTP/BitTorrent/Metalink |
 | 断点续传 | ✅ `-C` | ✅ `-C` | ✅ `-c` | ✅ |
 | 递归下载/镜像 | ❌ | ❌ | ✅ | ❌ |
 | BitTorrent/Metalink | ❌ | ❌ | ❌ | ✅ |
@@ -146,7 +166,8 @@ kedo/
 ├── main.go
 ├── internal/
 │   ├── cli/        # curl 兼容参数解析
-│   ├── download/   # 多线程下载引擎
+│   ├── download/   # 多线程下载引擎（HTTP + FTP）
+│   ├── ftp/        # 最小 FTP 客户端（标准库实现）
 │   ├── progress/   # 进度条
 │   ├── color/      # 彩色输出
 │   ├── fileinfo/   # 文件类型与图标
