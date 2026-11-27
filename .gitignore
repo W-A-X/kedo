@@ -2,6 +2,11 @@
 
 # 构建产物
 kedo
+bin/
+bin-*/
+dist/
+build/
+release/
 *.exe
 *.exe~
 *.dll
@@ -54,7 +59,7 @@ release/
 *.rpm
 *.apk
 *.dmg
-
+*.tar.zst
 # 调试与性能分析
 *.trace
 core
