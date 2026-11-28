@@ -146,7 +146,8 @@ func runFTP(ctx context.Context, o Options) (*Result, error) {
 		if rangeLimit >= 0 {
 			r = io.LimitReader(r, rangeLimit)
 		}
-		n, cerr := io.Copy(os.Stdout, r)
+		buf := make([]byte, bufSize)
+		n, cerr := io.CopyBuffer(os.Stdout, r, buf)
 		ferr := finish()
 		if cerr != nil {
 			return nil, cerr
@@ -194,6 +195,7 @@ func downloadFTPSingle(ctx context.Context, o Options, conn *ftp.Conn, t ftpTarg
 		total = limit
 	}
 	bar := progress.New(total, fi.Icon+" "+filepath.Base(filename))
+	bar.SetSilent(o.Silent)
 	if appendMode && offset > 0 && total > 0 {
 		bar.Add(offset)
 		bar.ResetSpeed()
@@ -209,13 +211,13 @@ func downloadFTPSingle(ctx context.Context, o Options, conn *ftp.Conn, t ftpTarg
 	if ferr != nil && !(limit >= 0 && written >= limit) {
 		return nil, ferr
 	}
-	bar.Finish()
-	if !o.Silent {
-		fmt.Fprintf(os.Stderr, "%s %s (%s)\n", color.Ok("✔"), filename, humanSize(written))
-	}
 	finalSize := written
 	if appendMode {
 		finalSize = offset + written
+	}
+	bar.Finish()
+	if !o.Silent {
+		fmt.Fprintf(os.Stderr, "%s %s (%s)\n", color.Ok("✔"), filename, humanSize(finalSize))
 	}
 	return &Result{Filename: filename, Size: finalSize, Icon: fi.Icon, TypeName: fi.TypeName}, nil
 }
@@ -228,6 +230,7 @@ func downloadFTPMulti(ctx context.Context, o Options, t ftpTarget, filename stri
 	f.Close()
 
 	bar := progress.New(total, fi.Icon+" "+filepath.Base(filename))
+	bar.SetSilent(o.Silent)
 	chunks := computeChunks(total, o.Threads)
 	errs := make(chan error, len(chunks))
 	var wg sync.WaitGroup
@@ -300,7 +303,7 @@ func downloadFTPChunkOnce(ctx context.Context, o Options, t ftpTarget, filename 
 	defer f.Close()
 
 	want := c.end - c.start + 1
-	buf := make([]byte, 32*1024)
+	buf := make([]byte, bufSize)
 	pos := c.start
 	var got int64
 	for got < want {
@@ -375,7 +378,7 @@ func parseFtpRange(spec string, size int64) (start, limit int64, ok bool) {
 // copyStream copies r into w, updating the progress bar, and returns the
 // number of bytes written.
 func copyStream(w io.Writer, r io.Reader, bar *progress.Bar) (int64, error) {
-	buf := make([]byte, 32*1024)
+	buf := make([]byte, bufSize)
 	var written int64
 	for {
 		n, rerr := r.Read(buf)

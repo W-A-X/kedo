@@ -22,6 +22,7 @@ type Bar struct {
 	out        io.Writer
 	prefix     string
 	done       bool
+	silent     bool
 	speed      float64 // bytes/sec EMA
 	speedBytes int64   // bytes accounted at last speed sample
 	speedTime  time.Time
@@ -45,8 +46,19 @@ func (b *Bar) SetTotal(t int64) {
 	b.mu.Unlock()
 }
 
+func (b *Bar) SetSilent(v bool) {
+	b.mu.Lock()
+	b.silent = v
+	b.mu.Unlock()
+}
+
 func (b *Bar) Add(n int64) {
 	b.mu.Lock()
+	if b.silent {
+		b.current += n
+		b.mu.Unlock()
+		return
+	}
 	b.current += n
 	now := time.Now()
 	// Sample speed at most roughly every 200ms using cumulative bytes so
@@ -80,6 +92,9 @@ func (b *Bar) ResetSpeed() {
 func (b *Bar) draw(final bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.silent {
+		return
+	}
 	now := time.Now()
 	if !final && now.Sub(b.lastDraw) < 100*time.Millisecond {
 		return
@@ -133,6 +148,9 @@ func (b *Bar) Finish() { b.draw(true) }
 func (b *Bar) Abort() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.silent {
+		return
+	}
 	fmt.Fprintln(b.out)
 }
 

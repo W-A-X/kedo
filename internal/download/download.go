@@ -21,6 +21,9 @@ import (
 	"atomgit.com/opcode/kedo/internal/progress"
 )
 
+// bufSize is the I/O buffer used for streaming response bodies.
+const bufSize = 256 * 1024
+
 // Options configures a download.
 type Options struct {
 	URL              string
@@ -119,6 +122,7 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 		MaxTime:         o.MaxTime,
 		FollowRedirects: o.FollowRedirects,
 		MaxRedirects:    o.MaxRedirects,
+		Compressed:      o.Compressed,
 	})
 
 	// HEAD mode
@@ -168,29 +172,72 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 		}
 	}
 
-	// Probe
-	probeMethod := "GET"
-	req, err := http.NewRequestWithContext(ctx, probeMethod, o.URL, nil)
-	if err != nil {
-		return nil, err
-	}
-	httpclient.ApplyHeaders(req, o.UserAgent, o.Referer, o.Cookie, o.Headers)
-	if o.User != "" {
-		u, p := splitUser(o.User)
-		req.SetBasicAuth(u, p)
-	}
-	if resumeOffset > 0 {
-		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", resumeOffset))
-	} else if o.Range != "" {
-		req.Header.Set("Range", normalizeRange(o.Range))
-	}
-	if o.Compressed {
-		req.Header.Set("Accept-Encoding", "gzip, deflate, br")
-	}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
+	// Probe. For stdout/resume/range paths we need a GET (and its body);
+	// otherwise use a lightweight HEAD to fetch metadata without downloading
+	// the body, falling back to GET if the server rejects HEAD.
+	var resp *http.Response
+	if toStdout || resumeOffset > 0 || o.Range != "" {
+		req, rerr := http.NewRequestWithContext(ctx, "GET", o.URL, nil)
+		if rerr != nil {
+			return nil, rerr
+		}
+		httpclient.ApplyHeaders(req, o.UserAgent, o.Referer, o.Cookie, o.Headers)
+		if o.User != "" {
+			u, p := splitUser(o.User)
+			req.SetBasicAuth(u, p)
+		}
+		if resumeOffset > 0 {
+			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", resumeOffset))
+		} else if o.Range != "" {
+			req.Header.Set("Range", normalizeRange(o.Range))
+		}
+		if o.Compressed {
+			req.Header.Set("Accept-Encoding", "gzip, deflate, br")
+		}
+		r, rerr := client.Do(req)
+		if rerr != nil {
+			return nil, rerr
+		}
+		resp = r
+	} else {
+		req, rerr := http.NewRequestWithContext(ctx, "HEAD", o.URL, nil)
+		if rerr != nil {
+			return nil, rerr
+		}
+		httpclient.ApplyHeaders(req, o.UserAgent, o.Referer, o.Cookie, o.Headers)
+		if o.User != "" {
+			u, p := splitUser(o.User)
+			req.SetBasicAuth(u, p)
+		}
+		if o.Compressed {
+			req.Header.Set("Accept-Encoding", "gzip, deflate, br")
+		}
+		r, rerr := client.Do(req)
+		if rerr != nil || r == nil || r.StatusCode >= 400 {
+			if r != nil {
+				r.Body.Close()
+			}
+			// Fallback to GET.
+			greq, gerr := http.NewRequestWithContext(ctx, "GET", o.URL, nil)
+			if gerr != nil {
+				return nil, gerr
+			}
+			httpclient.ApplyHeaders(greq, o.UserAgent, o.Referer, o.Cookie, o.Headers)
+			if o.User != "" {
+				u, p := splitUser(o.User)
+				greq.SetBasicAuth(u, p)
+			}
+			if o.Compressed {
+				greq.Header.Set("Accept-Encoding", "gzip, deflate, br")
+			}
+			gr, gerr := client.Do(greq)
+			if gerr != nil {
+				return nil, gerr
+			}
+			resp = gr
+		} else {
+			resp = r
+		}
 	}
 	if o.Fail && resp.StatusCode >= 400 {
 		resp.Body.Close()
@@ -214,10 +261,12 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 
 	// Content info
 	total := resp.ContentLength
-	if resp.StatusCode == 206 {
-		// partial content; total is remaining
+	// For an explicit byte range (-r), the response covers only that range,
+	// so the progress total must be the range length, not the whole file.
+	// For resume (-C), the 206 covers the remainder up to the full size, so
+	// resolve the full size from Content-Range to keep overall progress.
+	if resp.StatusCode == 206 && o.Range == "" {
 		if cr := resp.Header.Get("Content-Range"); cr != "" {
-			// bytes start-end/total
 			if idx := strings.LastIndex(cr, "/"); idx >= 0 {
 				if t, err := strconv.ParseInt(strings.TrimSpace(cr[idx+1:]), 10, 64); err == nil && t > 0 {
 					total = t
@@ -246,7 +295,8 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 		if o.DumpHeader != "" {
 			dumpHeaders(o.DumpHeader, resp)
 		}
-		_, err := io.Copy(os.Stdout, resp.Body)
+		buf := make([]byte, bufSize)
+		_, err := io.CopyBuffer(os.Stdout, resp.Body, buf)
 		return &Result{Filename: "", Size: total, Icon: "", TypeName: ""}, err
 	}
 
@@ -333,12 +383,13 @@ func downloadSingle(ctx context.Context, client *http.Client, o Options, filenam
 	}
 
 	bar := progress.New(total, fi.Icon+" "+filepath.Base(filename))
+	bar.SetSilent(o.Silent)
 	if resumeOffset > 0 {
 		bar.Add(resumeOffset)
 		bar.ResetSpeed()
 	}
 
-	buf := make([]byte, 32*1024)
+	buf := make([]byte, bufSize)
 	written := resumeOffset
 	for {
 		n, rerr := resp.Body.Read(buf)
@@ -406,6 +457,7 @@ func downloadMulti(ctx context.Context, client *http.Client, o Options, filename
 	f.Close()
 
 	bar := progress.New(total, fi.Icon+" "+filepath.Base(filename))
+	bar.SetSilent(o.Silent)
 
 	threads := o.Threads
 	if threads > 10 {
@@ -496,7 +548,7 @@ func downloadChunkOnce(ctx context.Context, client *http.Client, o Options, file
 	}
 	defer f.Close()
 
-	buf := make([]byte, 32*1024)
+	buf := make([]byte, bufSize)
 	pos := start
 	var got int64
 	for {

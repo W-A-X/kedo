@@ -18,13 +18,28 @@ type Options struct {
 	MaxTime         int
 	FollowRedirects bool
 	MaxRedirects    int
+	Compressed      bool
 }
 
 func NewClient(o Options) *http.Client {
+	dialTimeout := o.ConnectTimeout
+	if dialTimeout <= 0 {
+		dialTimeout = 30
+	}
 	tr := &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
+		Proxy:                 http.ProxyFromEnvironment,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          100,
+		MaxIdleConnsPerHost:   100,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: time.Duration(dialTimeout) * time.Second,
+		DisableCompression:    !o.Compressed,
+		WriteBufferSize:       256 * 1024,
+		ReadBufferSize:        256 * 1024,
 		DialContext: (&net.Dialer{
-			Timeout: time.Duration(o.ConnectTimeout) * time.Second,
+			Timeout:   time.Duration(dialTimeout) * time.Second,
+			KeepAlive: 30 * time.Second,
 		}).DialContext,
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: o.Insecure},
 	}
@@ -32,9 +47,6 @@ func NewClient(o Options) *http.Client {
 		if u, err := url.Parse(o.Proxy); err == nil {
 			tr.Proxy = http.ProxyURL(u)
 		}
-	}
-	if o.ConnectTimeout <= 0 {
-		tr.DialContext = (&net.Dialer{Timeout: 30 * time.Second}).DialContext
 	}
 	client := &http.Client{Transport: tr}
 	if o.FollowRedirects {

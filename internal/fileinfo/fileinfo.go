@@ -43,59 +43,59 @@ func IconFor(name, contentType string) Info {
 }
 
 func lookup(ext, mime string) (string, string) {
-	// extension first
+	// extension first (Nerd Font glyphs, Font Awesome set)
 	switch ext {
 	case ".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar":
-		return "📦", "Archive"
+		return "\uf1c6", "Archive"
 	case ".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".bmp", ".ico", ".tiff":
-		return "🖼️", "Image"
+		return "\uf1c5", "Image"
 	case ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm":
-		return "🎬", "Video"
+		return "\uf1c8", "Video"
 	case ".mp3", ".wav", ".flac", ".aac", ".ogg", ".m4a", ".wma":
-		return "🎵", "Audio"
+		return "\uf1c7", "Audio"
 	case ".pdf":
-		return "📕", "PDF"
+		return "\uf1c1", "PDF"
 	case ".doc", ".docx", ".odt", ".rtf":
-		return "📘", "Document"
+		return "\uf1c2", "Document"
 	case ".xls", ".xlsx", ".ods", ".csv":
-		return "📗", "Spreadsheet"
+		return "\uf1c3", "Spreadsheet"
 	case ".ppt", ".pptx", ".odp":
-		return "📙", "Presentation"
+		return "\uf1c4", "Presentation"
 	case ".txt", ".md", ".markdown", ".log":
-		return "📄", "Text"
+		return "\uf15c", "Text"
 	case ".json", ".xml", ".yaml", ".yml", ".toml", ".ini", ".conf":
-		return "🔧", "Config"
+		return "\uf1c9", "Config"
 	case ".html", ".htm", ".css", ".js", ".ts", ".jsx", ".tsx", ".vue", ".svelte":
-		return "🌐", "Web"
+		return "\uf0ac", "Web"
 	case ".go", ".py", ".java", ".c", ".cpp", ".h", ".rs", ".rb", ".php", ".sh", ".bash":
-		return "💻", "Code"
+		return "\uf121", "Code"
 	case ".exe", ".bin", ".app", ".dmg", ".pkg", ".deb", ".rpm", ".apk":
-		return "⚙️", "Executable"
+		return "\uf120", "Executable"
 	case ".iso", ".img", ".vmdk", ".qcow2":
-		return "💿", "Disk Image"
+		return "\uf0a0", "Disk Image"
 	case ".ttf", ".otf", ".woff", ".woff2", ".eot":
-		return "🔤", "Font"
+		return "\uf031", "Font"
 	case ".sql", ".db", ".sqlite", ".sqlite3":
-		return "🗄️", "Database"
+		return "\uf1c0", "Database"
 	}
 	// mime fallback
 	switch {
 	case strings.HasPrefix(mime, "image/"):
-		return "🖼️", "Image"
+		return "\uf1c5", "Image"
 	case strings.HasPrefix(mime, "video/"):
-		return "🎬", "Video"
+		return "\uf1c8", "Video"
 	case strings.HasPrefix(mime, "audio/"):
-		return "🎵", "Audio"
+		return "\uf1c7", "Audio"
 	case strings.HasPrefix(mime, "text/"):
-		return "📄", "Text"
+		return "\uf15c", "Text"
 	case mime == "application/pdf":
-		return "📕", "PDF"
+		return "\uf1c1", "PDF"
 	case strings.Contains(mime, "zip") || strings.Contains(mime, "tar") || strings.Contains(mime, "compressed") || strings.Contains(mime, "archive"):
-		return "📦", "Archive"
+		return "\uf1c6", "Archive"
 	case strings.Contains(mime, "json") || strings.Contains(mime, "xml") || strings.Contains(mime, "yaml"):
-		return "🔧", "Config"
+		return "\uf1c9", "Config"
 	}
-	return "📁", "File"
+	return "\uf15b", "File"
 }
 
 // DetectFromBytes uses http.DetectContentType-style sniffing on first bytes + name.
