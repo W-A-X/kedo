@@ -440,7 +440,16 @@ func applyShortBool(p *Parsed, c byte) error {
 // like -fLC <url>, where the flag grabbed the next argument) is treated as
 // auto-resume and kept as a URL instead of a bogus offset.
 func applyContinueAt(p *Parsed, val string) {
-	if val != "-" && !isNumber(val) && strings.Contains(val, "://") {
+	val = strings.TrimSpace(val)
+	if val == "-" {
+		p.Opts.ContinueAt = "-"
+		return
+	}
+	if isNumber(val) {
+		p.Opts.ContinueAt = val
+		return
+	}
+	if looksLikeURL(val) {
 		p.Opts.ContinueAt = "-"
 		p.URLs = append(p.URLs, val)
 		return
@@ -451,6 +460,29 @@ func applyContinueAt(p *Parsed, val string) {
 func isNumber(s string) bool {
 	_, err := strconv.ParseInt(s, 10, 64)
 	return err == nil
+}
+
+// looksLikeURL reports whether s is a well-formed URL with a scheme, so
+// that an attached/clustered argument is only treated as a URL (and not
+// mis-parsed as a byte offset) when it really is one.
+func looksLikeURL(s string) bool {
+	idx := strings.Index(s, "://")
+	if idx <= 0 {
+		return false
+	}
+	scheme := s[:idx]
+	for i, c := range scheme {
+		if i == 0 {
+			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z') {
+				return false
+			}
+			continue
+		}
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.') {
+			return false
+		}
+	}
+	return true
 }
 
 func readConfig(file string, p *Parsed, headers *[]string) {

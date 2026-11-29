@@ -127,7 +127,7 @@ func (b *Bar) draw(final bool) {
 		eta = fmt.Sprintf(" ETA %s", formatDur(time.Duration(remaining*float64(time.Second))))
 	}
 
-	line := fmt.Sprintf("\r%s %s %6.2f%%  %s / %s  %s/s%s   ",
+	line := fmt.Sprintf("\r\033[2K%s %s %6.2f%%  %s / %s  %s/s%s   ",
 		b.prefix,
 		color.CyanStr(bar),
 		pct,
