@@ -1,5 +1,5 @@
 <div align="center">
-
+**本项目已经迁移到 GitHub**
 # 🚀 kedo
 
 **curl 兼容的多线程下载器 —— Go 编写，速度与优雅并存**
