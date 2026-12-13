@@ -67,6 +67,9 @@ func main() {
 		opts := parsed.Opts
 		opts.URL = u
 		_, err := download.Run(ctx, opts)
+		if err == nil {
+			fmt.Fprintln(os.Stderr, color.BlueStr("Powered by kedo"))
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				fmt.Fprintln(os.Stderr, color.Err("kedo: ")+context.Cause(ctx).Error())
