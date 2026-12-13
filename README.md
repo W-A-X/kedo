@@ -94,6 +94,9 @@ kedo -o out.zip https://example.com/file.zip
 export KEDO_JOBS=8
 kedo -O https://example.com/big.iso
 
+# 可选：在 ~/.kedorc.json 中保存默认配置
+# {"jobs":8,"user_agent":"kedo","proxy":"","headers":[],"no_color":false}
+
 # 自定义请求头 / 认证
 kedo -H "Authorization: Bearer TOKEN" https://api.example.com/data
 kedo -u user:pass https://example.com/protected

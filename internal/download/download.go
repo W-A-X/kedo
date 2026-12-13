@@ -365,6 +365,19 @@ func downloadSingle(ctx context.Context, client *http.Client, o Options, filenam
 		return nil, fmt.Errorf("HTTP %s", resp.Status)
 	}
 
+	// If the server does not honour Range (returns 200 instead of 206),
+	// or signals the range is unsatisfiable (416, already complete), adjust.
+	if resumeOffset > 0 {
+		if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+			// Already fully downloaded.
+			return &Result{Filename: filename, Size: resumeOffset}, nil
+		}
+		if resp.StatusCode != http.StatusPartialContent {
+			// Server ignored Range: restart from scratch.
+			resumeOffset = 0
+		}
+	}
+
 	// open file
 	flags := os.O_CREATE | os.O_WRONLY
 	if resumeOffset > 0 {
@@ -378,8 +391,14 @@ func downloadSingle(ctx context.Context, client *http.Client, o Options, filenam
 	}
 	defer f.Close()
 	if resumeOffset > 0 {
-		// seek
-		f.Seek(resumeOffset, io.SeekStart)
+		// seek to resume point (O_APPEND alone is not portable enough)
+		if _, serr := f.Seek(resumeOffset, io.SeekStart); serr != nil {
+			return nil, serr
+		}
+		// truncate any trailing partial bytes beyond resume point
+		if err := f.Truncate(resumeOffset); err != nil {
+			return nil, err
+		}
 	}
 
 	bar := progress.New(total, fi.Icon+" "+filepath.Base(filename))

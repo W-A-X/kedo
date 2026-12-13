@@ -23,6 +23,22 @@ func main() {
 	if parsed.NoColor {
 		color.SetEnabled(false)
 	}
+
+	// Optional JSON config (~/.kedorc.json): only fills unset defaults.
+	if cfg, cerr := cli.LoadConfig(""); cerr == nil {
+		if parsed.Opts.Threads == 0 && cfg.Jobs > 0 {
+			parsed.Opts.Threads = cfg.Jobs
+		}
+		if parsed.Opts.UserAgent == "" && cfg.UserAgent != "" {
+			parsed.Opts.UserAgent = cfg.UserAgent
+		}
+		if parsed.Opts.Proxy == "" && cfg.Proxy != "" {
+			parsed.Opts.Proxy = cfg.Proxy
+		}
+		if cfg.NoColor {
+			color.SetEnabled(false)
+		}
+	}
 	if parsed.Help {
 		printHelp()
 		return
