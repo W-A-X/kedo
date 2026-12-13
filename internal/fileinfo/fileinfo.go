@@ -18,13 +18,6 @@ type Info struct {
 // IconFor returns icon + type name for a filename and optional content-type.
 func IconFor(name, contentType string) Info {
 	ext := strings.ToLower(filepath.Ext(name))
-	if ext == "" && contentType != "" {
-		// try mime extension
-		exts, _ := mime.ExtensionsByType(contentType)
-		if len(exts) > 0 {
-			ext = exts[0]
-		}
-	}
 	ct := contentType
 	if ct == "" {
 		ct = mime.TypeByExtension(ext)

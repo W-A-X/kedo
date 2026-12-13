@@ -64,3 +64,4 @@ release/
 *.trace
 core
 core.*
+.unipi/

@@ -2,7 +2,6 @@
 package cli
 
 import (
-	"bufio"
 	"fmt"
 	"os"
 	"strconv"
@@ -25,7 +24,7 @@ var shortArg = map[byte]bool{
 	'b': true, 'c': true, 'C': true, 'd': true, 'D': true, 'e': true,
 	'H': true, 'm': true, 'o': true, 'P': true, 'Q': true, 'r': true,
 	't': true, 'T': true, 'u': true, 'U': true, 'w': true, 'x': true,
-	'X': true, 'y': true, 'Y': true, 'z': true, 'K': true,
+	'X': true, 'y': true, 'Y': true, 'z': true,
 }
 
 // longArg indicates long options that consume an argument.
@@ -36,7 +35,7 @@ var longArg = map[string]bool{
 	"ftp-port": true, "range": true, "telnet-option": true, "upload-file": true,
 	"user": true, "proxy-user": true, "write-out": true, "proxy": true,
 	"request": true, "speed-time": true, "speed-limit": true, "time-cond": true,
-	"config": true, "limit-rate": true, "resolve": true, "connect-timeout": true,
+	"limit-rate": true, "resolve": true, "connect-timeout": true,
 	"cacert": true, "cert": true, "key": true, "capath": true, "ciphers": true,
 	"interface": true, "local-port": true, "max-redirs": true, "retry": true,
 	"retry-delay": true, "retry-max-time": true, "user-agent": true, "url": true,
@@ -258,9 +257,6 @@ func applyLong(p *Parsed, name, val string, headers *[]string) error {
 		// ignore
 	case "url":
 		p.URLs = append(p.URLs, val)
-	case "config":
-		// read config file
-		readConfig(val, p, headers)
 	case "limit-rate":
 		// ignore
 	case "no-color":
@@ -370,8 +366,6 @@ func applyShort(p *Parsed, c byte, val string, headers *[]string) error {
 	case 'y':
 	case 'D':
 		p.Opts.DumpHeader = val
-	case 'K':
-		readConfig(val, p, headers)
 	case 'T':
 		p.Opts.UploadFile = val
 		p.Opts.Method = "PUT"
@@ -483,33 +477,4 @@ func looksLikeURL(s string) bool {
 		}
 	}
 	return true
-}
-
-func readConfig(file string, p *Parsed, headers *[]string) {
-	f, err := os.Open(file)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		// split into option and value
-		fields := strings.Fields(line)
-		if len(fields) == 0 {
-			continue
-		}
-		// reconstruct as args? simpler: handle --opt value or --opt=value
-		opt := fields[0]
-		if !strings.HasPrefix(opt, "-") {
-			opt = "--" + opt
-		}
-		rest := fields[1:]
-		args := append([]string{opt}, rest...)
-		// parse recursively by appending? We'll just call a mini parse: reuse Parse? recursion risk. Instead apply via ParseArgs on a single line is complex. Skip config for simplicity.
-		_ = args
-	}
 }

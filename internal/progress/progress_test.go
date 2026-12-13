@@ -34,3 +34,48 @@ func TestETAFloatSeconds(t *testing.T) {
 		t.Fatalf("duration truncated: got %v", dur)
 	}
 }
+
+func TestBarSetTotalSetSilentAddResetSpeed(t *testing.T) {
+	b := New(100, "pfx")
+	b.SetTotal(200)
+	b.SetSilent(true)
+	b.Add(10)
+	if b.current != 10 {
+		t.Fatalf("current = %d, want 10", b.current)
+	}
+	b.SetSilent(false)
+	b.Add(5)
+	b.ResetSpeed()
+	if b.current != 15 {
+		t.Fatalf("current = %d, want 15", b.current)
+	}
+}
+
+func TestHumanBytesAndSpeed(t *testing.T) {
+	cases := []struct {
+		n    int64
+		want string
+	}{
+		{500, "500 B"},
+		{2048, "2.00 KB"},
+		{3 * 1024 * 1024, "3.00 MB"},
+	}
+	for _, c := range cases {
+		if got := humanBytes(c.n); got != c.want {
+			t.Errorf("humanBytes(%d) = %q, want %q", c.n, got, c.want)
+		}
+	}
+	if got := humanSpeed(-1); got != "?" {
+		t.Errorf("humanSpeed(-1) = %q", got)
+	}
+	if got := humanSpeed(2048); got != "2.00 KB" {
+		t.Errorf("humanSpeed(2048) = %q", got)
+	}
+}
+
+func TestBarFinishAbort(t *testing.T) {
+	b := New(10, "p")
+	b.Add(5)
+	b.Finish()
+	b.Abort()
+}
